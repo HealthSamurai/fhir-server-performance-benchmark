@@ -205,7 +205,8 @@ const rebase = (url) =>
 
 export function setup() {
   const hdrs = headers()
-  // $export is asynchronous; the manifest is FHIR JSON.
+  // Kick-off headers: $export is asynchronous and the kick-off answers in FHIR
+  // JSON. The status poll asks for plain JSON instead (see below).
   hdrs['Accept'] = 'application/fhir+json'
   hdrs['Prefer'] = 'respond-async'
   delete hdrs['Content-Type']
@@ -248,8 +249,12 @@ export default function ({ kickoffUrl, params }) {
   let reauthenticated = false
   for (;;) {
     sleep(POLL_INTERVAL)
+    // The manifest is plain JSON, not a FHIR resource: the Bulk Data spec has
+    // the client ask for application/json when polling. Servers that negotiate
+    // on Accept (Pathling) answer application/fhir+json with something else.
     status = http.get(statusUrl, {
       ...params,
+      headers: { ...params.headers, Accept: 'application/json' },
       responseType: 'text',
       responseCallback: http.expectedStatuses(200, 202, 401),
       tags: { name: 'export-status', group: '::export::status' },
