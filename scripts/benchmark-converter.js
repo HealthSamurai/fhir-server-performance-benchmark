@@ -99,6 +99,25 @@ function getTotalRPS(results, precision = 0) {
     return [dataPoint];
 }
 
+// One value per server from a per-server instant query (a single category).
+function perServer(result, category, scale = 1, precision = 0) {
+    const data = {
+        category,
+        aidbox: 0,
+        medplum: 0,
+        hapi: 0,
+        wso2: 0,
+        microsoft: 0,
+        intersystems: 0
+    };
+    for (const r of result || []) {
+        if (r.metric.fhirimpl in data) {
+            data[r.metric.fhirimpl] = parseFloat((parseFloat(r.value[1]) / scale).toFixed(precision));
+        }
+    }
+    return [data];
+}
+
 // Servers without a usable FHIR Bulk Data $export; runner.sh skips them for
 // k6/export.js, and the report shows "Not supported" instead of a zero.
 //   wso2         — not implemented (checked on 2.2.0)
@@ -180,11 +199,28 @@ export function convertSourceToBenchmarkReport(
 
             const testCase = {
                 label: 'Import Resources per second (Higher is better)',
-                description: 'Total number of resources imported per second',
+                description: 'Number of resources the server stored per second (entries it confirmed with a 2xx status)',
                 unit: 'RPS',
                 data: [data]
             };
             importSuite.test_cases.push(testCase);
+        }
+
+        // How much of the dataset each server actually holds afterwards: every
+        // suite after the import runs on it. Every server is sent the same
+        // entries, so stored + not stored is the dataset size.
+        if (sourceData.import.stored) {
+            const failed = new Map((sourceData.import.failed?.data.result || [])
+                .map(r => [r.metric.fhirimpl, parseFloat(r.value[1])]));
+            const submitted = Math.max(0, ...sourceData.import.stored.data.result
+                .map(r => parseFloat(r.value[1]) + (failed.get(r.metric.fhirimpl) || 0)));
+            importSuite.test_cases.push({
+                label: 'Imported resources (Higher is better)',
+                description: `Resources the server stored, out of the ${submitted} sent in the import bundles; ` +
+                    'a server below that runs every later suite on part of the dataset',
+                unit: 'resources',
+                data: perServer(sourceData.import.stored.data.result, 'Import')
+            });
         }
 
         suites.push(importSuite);

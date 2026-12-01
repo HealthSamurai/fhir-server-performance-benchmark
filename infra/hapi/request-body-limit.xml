@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Raises HAPI's request body limit. HAPI 9.0 added RestfulServer's
+  requestBodyHardLimit (default 50 MB) and answers bigger requests with
+  413 "HAPI-3069: Request payload overflow". The Synthea import bundles run up
+  to ~130 MB, so with the default the ten largest of them were rejected (~18%
+  of the dataset's resources). The other servers take them all.
+
+  The jpaserver-starter has no property for it, so this sets it on the
+  starter's RestfulServer bean ("restfulServer"); application.yaml loads this
+  file through spring.main.sources. If the bean is ever renamed, the server
+  fails to start rather than quietly keeping the default.
+-->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans https://www.springframework.org/schema/beans/spring-beans.xsd">
+  <bean class="org.springframework.beans.factory.config.MethodInvokingBean">
+    <property name="targetObject" ref="restfulServer"/>
+    <property name="targetMethod" value="setRequestBodyHardLimit"/>
+    <property name="arguments">
+      <list>
+        <!-- 1 GiB -->
+        <value type="java.lang.Long">1073741824</value>
+      </list>
+    </property>
+  </bean>
+</beans>

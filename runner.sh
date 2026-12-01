@@ -53,7 +53,8 @@ bootstrap_services() {
 
     echo "Pulling docker images..."
     echo "================================================"
-    docker compose $COMPOSE_FILES pull aidbox hapi medplum microsoft mssql wso2 intersystems rustfs azurite
+    # microsoft is built (infra/microsoft/Dockerfile) on `up`, which pulls its base image.
+    docker compose $COMPOSE_FILES pull aidbox hapi medplum mssql wso2 intersystems rustfs azurite
 
     echo "Starting Docker Compose services  (max $max_attempts attempts)..."
     echo "================================================"

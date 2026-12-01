@@ -121,6 +121,28 @@ Bulk export
 
 - [x] System-level `$export` of the imported dataset to NDJSON, MB/s
 
+## Bulk import
+
+`k6/import.js` posts the same 1000 Synthea transaction bundles (~1.63M
+resources, after two seed bundles of organizations, locations and
+practitioners) to every server, 20 at a time. Every entry of every response is
+checked: a server can answer HTTP 200 and still reject entries inside it, so
+only entries with a 2xx status count as imported. The report shows how many
+resources each server ended up with ("Imported resources"); a server that
+stored less runs the search and export suites on less data.
+
+The largest bundles are big (up to ~130 MB, ~50k entries), and two servers
+needed a limit raised to take them:
+
+| Server | Limit | Raised in |
+|---|---|---|
+| HAPI 9 | 50 MB request body (`RestfulServer.requestBodyHardLimit`, no starter property) | `infra/hapi/request-body-limit.xml` |
+| Microsoft FHIR | Kestrel's 30 MB request body (not configurable in the server) | `infra/microsoft/` (makes `Kestrel__Limits__*` work), `docker-compose.yaml` |
+
+Medplum's `enabledSearchParameters` (`infra/medplum/config.json`) has to
+include the `identifier` parameters of Practitioner, Organization and Location:
+the bundles use them in conditional references and conditional creates.
+
 ## Bulk export
 
 `k6/export.js` runs one system-level `$export` per server as a single long k6

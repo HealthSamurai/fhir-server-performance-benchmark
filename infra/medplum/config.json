@@ -42,7 +42,10 @@
     "Encounter-class",
     "MedicationRequest-subject",
     "medications-encounter",
-    "MedicationRequest-requester"
+    "MedicationRequest-requester",
+    "Practitioner-identifier",
+    "Organization-identifier",
+    "Location-identifier"
   ],
   "database": {
     "host": "postgres",

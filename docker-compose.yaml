@@ -127,6 +127,7 @@ services:
       - "13090:8080"
     volumes:
       - ./infra/hapi/application.yaml:/app/config/application.yaml:ro
+      - ./infra/hapi/request-body-limit.xml:/app/config/request-body-limit.xml:ro
 
   hapi-checker:
     container_name: perf-hapi-hc
@@ -263,6 +264,12 @@ services:
       AWS_ACCESS_KEY_ID: rustfsadmin
       AWS_SECRET_ACCESS_KEY: rustfsadmin
       AWS_REGION: us-east-1
+    # config.json: enabledSearchParameters indexes only the search parameters the
+    # suites use, plus Practitioner/Organization/Location identifier: every
+    # Synthea bundle resolves conditional references (Practitioner?identifier=…)
+    # and the seed bundles create with ifNoneExist on identifier. Without them
+    # Medplum answers 200 but rejects those entries ("Unknown search parameter:
+    # identifier") — half of the dataset's resources.
     volumes:
       - ./infra/medplum:/srv
     healthcheck:
@@ -346,8 +353,14 @@ services:
 
   microsoft:
     container_name: perf-microsoft
-    image: mcr.microsoft.com/healthcareapis/r4-fhir-server:latest
-    pull_policy: always
+    # mcr.microsoft.com/healthcareapis/r4-fhir-server:latest plus one assembly
+    # that lets Kestrel's limits be set from configuration (Kestrel__Limits__*
+    # below); see infra/microsoft/Dockerfile. Rebuilt on every `up`, pulling
+    # the latest server image.
+    build:
+      context: infra/microsoft
+      pull: true
+    pull_policy: build
     # First boot creates the FHIR schema before SQL is fully warmed; restart on the
     # occasional startup race instead of failing the whole bootstrap.
     restart: on-failure
@@ -373,9 +386,16 @@ services:
       # for auth while Enabled=false.
       FHIRServer__Security__Authentication__Authority: "https://localhost"
       FHIRServer__Security__Authentication__Audience: "https://localhost"
-      FHIRServer__Bundle__MaxExecutionTimeInSeconds: "900"
+      # Matches the import's per-request timeout (k6/import.js): the largest
+      # bundles (~130 MB) take far longer than the rest.
+      FHIRServer__Bundle__MaxExecutionTimeInSeconds: "1800"
+      # Kestrel rejects request bodies over 30 MB by default ("Request body too
+      # large. The max request body size is 30000000 bytes"), which cost MS
+      # FHIR the 26 largest import bundles, a third of the dataset's resources.
+      # The other servers take them all. 1 GiB = no limit for this dataset.
+      Kestrel__Limits__MaxRequestBodySize: "1073741824"
       # Raise the transaction-bundle entry cap (FhirServer:Bundle:EntryLimit,
-      # default 500). The Synthea import bundles run up to ~2.6k entries each;
+      # default 500). The Synthea import bundles run up to ~49k entries each;
       # aidbox/hapi/medplum impose no such cap, so without this MS FHIR 400s every
       # import. 100k = effectively unlimited for this dataset, keeping it fair.
       FHIRServer__Bundle__EntryLimit: "100000"
