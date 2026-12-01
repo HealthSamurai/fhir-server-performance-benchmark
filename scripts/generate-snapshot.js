@@ -242,7 +242,9 @@ async function getSnapshot(metricsUrl, runid, headers) {
     },
     export: {
       summary: await exportGauge(metricsUrl, runid, headers, 'export_mb_per_second'),
+      resources_per_second: await exportGauge(metricsUrl, runid, headers, 'export_resources_per_second'),
       duration: await exportGauge(metricsUrl, runid, headers, 'export_duration_seconds'),
+      resources: await exportGauge(metricsUrl, runid, headers, 'export_resources'),
       size: await exportGauge(metricsUrl, runid, headers, 'export_size_bytes')
     }
   }

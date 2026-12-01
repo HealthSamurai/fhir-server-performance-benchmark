@@ -119,7 +119,7 @@ Search
 
 Bulk export
 
-- [x] System-level `$export` of the imported dataset to NDJSON, MB/s
+- [x] System-level `$export` of the imported dataset to NDJSON, MB/s and resources/s
 
 ## Bulk import
 
@@ -147,10 +147,20 @@ the bundles use them in conditional references and conditional creates.
 
 `k6/export.js` runs one system-level `$export` per server as a single long k6
 iteration: kick-off, poll the status URL every 2s, then measure the output.
-The headline metric is **MB/s** — NDJSON bytes divided by the time from the
-kick-off to the completed manifest (1 MB = 10^6 bytes). Export duration and
-output size go to the report too; the Grafana dashboard shows live progress.
-It runs after the search suite, on the dataset loaded by `import.js`.
+Two throughput figures, both over the time from the kick-off to the completed
+manifest:
+
+- **resources/s** — resources exported. They are counted as NDJSON lines by
+  reading the whole output back after the export (outside the timed part):
+  the manifest's `count` is optional, and HAPI and Medplum leave it out.
+- **MB/s** — NDJSON bytes (1 MB = 10^6 bytes).
+
+Resources/s is the fairer comparison: the same resource takes a different
+number of bytes on each server (HAPI's numeric ids are shorter than UUIDs,
+servers add different `meta`), so equal work can produce different sizes.
+Export duration, resource count and output size go to the report too; the
+Grafana dashboard shows live progress. It runs after the search suite, on the
+dataset loaded by `import.js`.
 
 | Server | `$export` | Output goes to | Measured from |
 |---|---|---|---|

@@ -8,9 +8,18 @@ import { headers } from './util.js'
 // FHIR Bulk Data Export ($export) throughput.
 //
 // One export is one long k6 iteration: kick the export off, poll its status
-// URL until the server publishes the manifest, then measure what it wrote. The
-// headline number is MB/s — bytes of NDJSON output divided by the wall time
-// from the kick-off request to the completed manifest (1 MB = 10^6 bytes).
+// URL until the server publishes the manifest, then measure what it wrote.
+// Two throughput figures, both over the wall time from the kick-off request to
+// the completed manifest:
+//   MB/s        — bytes of NDJSON output (1 MB = 10^6 bytes)
+//   resources/s — resources exported, i.e. NDJSON lines
+// Resources/s is the one to compare servers by: the same resource takes a
+// different number of bytes on each server (id format, meta, references).
+//
+// Resources are counted by reading the whole output back once the export is
+// done (outside the timed part), not taken from the manifest: `count` is
+// optional there (HAPI and Medplum leave it out), and counting the lines also
+// shows whether the server exported everything it holds.
 //
 // Where the output goes (EXPORT_STORAGE, set per server in runner.sh):
 //   s3     — RustFS, the `fhir-export` bucket (servers with an S3 client)
@@ -18,8 +27,8 @@ import { headers } from './util.js'
 //   server — kept by the server itself (HAPI: Binary resources in its DB)
 // The bucket/container is emptied before and after every server, so whatever
 // is in it belongs to the export under test, whatever key layout the server
-// uses. Output kept by the server is measured from the manifest: the size of
-// every output file is probed with a ranged GET.
+// uses. Output kept by the server is measured from the manifest: every output
+// file it lists is downloaded.
 //
 // All results are gauges set once per run, so the snapshot reads them with
 // max_over_time; export_progress_bytes is the live view in Grafana while the
@@ -37,6 +46,8 @@ const MB = 1e6
 const POLL_INTERVAL = Number(__ENV.EXPORT_POLL_INTERVAL || 2)
 // Listing the sink is cheap, but there is no need to do it on every status poll.
 const PROGRESS_INTERVAL = Number(__ENV.EXPORT_PROGRESS_INTERVAL || 10)
+// Output files are read back in chunks of this size (a single file can be GBs).
+const READ_CHUNK = Number(__ENV.EXPORT_READ_CHUNK_MB || 64) * MB
 
 export const options = {
   discardResponseBodies: true,
@@ -67,7 +78,8 @@ const totalSize = (objects) => objects.reduce((sum, o) => sum + o.size, 0)
 const encodeKey = (key) => key.split('/').map(encodeURIComponent).join('/')
 
 // --- export sinks: list() -> [{ key, size }] of everything the export under
-// test wrote; clear() removes it and returns what was there. -----------------
+// test wrote; url(key) to read one object; clear() removes it all and returns
+// what was there. ---------------------------------------------------------------
 
 // RustFS. The bucket has an anonymous policy, so plain unsigned HTTP is enough.
 const s3Url = () => __ENV.S3_URL || 'http://rustfs:9000/fhir-export'
@@ -91,6 +103,7 @@ const s3 = {
     } while (token)
     return objects
   },
+  url: (key) => `${s3Url()}/${encodeKey(key)}`,
   clear() {
     const objects = this.list()
     for (const o of objects) {
@@ -152,6 +165,7 @@ const azure = {
     } while (marker)
     return blobs
   },
+  url: (key) => `${azureUrl()}/${azureContainer()}/${encodeKey(key)}?${azureSas()}`,
   // Drop the whole container; the server creates it again on the next export.
   clear() {
     const blobs = this.list()
@@ -169,28 +183,58 @@ const azure = {
 // undefined for EXPORT_STORAGE=server: the output is measured from the manifest.
 const sink = () => ({ s3, azure })[storage()]
 
-// --- output stored by the FHIR server itself ---------------------------------
+// --- reading the output back ---------------------------------------------------
 
-// Size of one manifest output file. A ranged GET returns the full size in
-// Content-Range without transferring the file; servers that ignore Range send
-// the whole file, which is then counted from Content-Length or the body itself.
-function outputFileSize(url, params) {
-  // Accept ndjson: asked for FHIR JSON, HAPI wraps the file in a base64 Binary.
-  const res = http.get(url, {
-    headers: { ...params.headers, Accept: 'application/fhir+ndjson', Range: 'bytes=0-0' },
-    responseType: 'binary',
-    timeout: '900s',
-    tags: { name: 'export-output', group: '::export::output' },
-  })
-  if (res.status === 206) {
-    const total = Number(((res.headers['Content-Range'] || '').split('/')[1]))
-    if (total > 0) return total
+// UTF-8 size of a string, for a whole-file response without Content-Length.
+// b64encode encodes the string's UTF-8 bytes natively, which beats walking a
+// multi-MB string char by char in JS.
+function utf8Length(s) {
+  const b64 = encoding.b64encode(s, 'std')
+  return (b64.length / 4) * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)
+}
+
+// Bytes and lines (= resources) of one NDJSON output file. It's read in ranged
+// chunks, so a file of several GB never sits in k6's memory whole; a server
+// that ignores Range sends the whole file in a single 200 instead. Lines are
+// counted as newlines, plus a last line without one. The chunks are decoded as
+// text, which can mangle a character split between two chunks, but never a
+// newline: in UTF-8 that byte occurs in nothing else.
+function readNdjson(url, hdrs) {
+  let lines = 0
+  let bytes = 0
+  let lastChar = '\n'
+  for (let start = 0; ; start += READ_CHUNK) {
+    const res = http.get(url, {
+      // identity: compressed, the sizes in Content-Length/Content-Range would
+      // be of the compressed transfer.
+      headers: { ...hdrs, Range: `bytes=${start}-${start + READ_CHUNK - 1}`, 'Accept-Encoding': 'identity' },
+      responseType: 'text',
+      timeout: '900s',
+      responseCallback: http.expectedStatuses(200, 206, 416),
+      tags: { name: 'export-read', group: '::export::read' },
+    })
+    // Past the end: an empty file, or the previous chunk ended right at its end.
+    if (res.status === 416) break
+    if (res.status !== 200 && res.status !== 206) {
+      throw new Error(`export output ${url}: HTTP ${res.status} ${(res.body || '').slice(0, 300)}`)
+    }
+    const body = res.body || ''
+    for (let i = body.indexOf('\n'); i !== -1; i = body.indexOf('\n', i + 1)) lines++
+    if (body.length) lastChar = body[body.length - 1]
+
+    if (res.status === 200) {
+      const length = Number(res.headers['Content-Length'])
+      bytes = Number.isFinite(length) && length > 0 ? length : utf8Length(body)
+      break
+    }
+    bytes = Number((res.headers['Content-Range'] || '').split('/')[1])
+    if (!Number.isFinite(bytes)) {
+      throw new Error(`export output ${url}: 206 without the total size in Content-Range`)
+    }
+    if (start + READ_CHUNK >= bytes) break
   }
-  if (res.status !== 200) {
-    console.warn(`export output ${url}: HTTP ${res.status}`)
-    return 0
-  }
-  return res.body ? res.body.byteLength : Number(res.headers['Content-Length'] || 0)
+  if (lastChar !== '\n') lines++
+  return { bytes, lines }
 }
 
 // --- the test ------------------------------------------------------------------
@@ -283,21 +327,37 @@ export default function ({ kickoffUrl, params }) {
 
   const manifest = JSON.parse(status.body)
   const outputs = manifest.output || []
-  const resources = outputs.reduce((sum, o) => sum + (Number(o.count) || 0), 0)
 
-  let bytes
+  // Read everything the export wrote back: its size, and its resources.
+  let bytes = 0
+  let resources = 0
   if (sink()) {
     const objects = sink().list()
+    for (const o of objects) resources += readNdjson(sink().url(o.key), {}).lines
     bytes = totalSize(objects)
     exportFiles.add(objects.length)
   } else {
-    bytes = outputs.reduce((sum, o) => sum + outputFileSize(rebase(o.url), params), 0)
+    // Accept ndjson: asked for FHIR JSON, HAPI wraps the file in a base64 Binary.
+    const hdrs = { ...params.headers, Accept: 'application/fhir+ndjson' }
+    for (const o of outputs) {
+      const file = readNdjson(rebase(o.url), hdrs)
+      bytes += file.bytes
+      resources += file.lines
+    }
     exportFiles.add(outputs.length)
   }
   exportProgress.add(bytes)
 
+  // The manifest's own count, where the server gives one (it's optional), as
+  // a cross-check of the line count.
+  const counted = outputs.every((o) => o.count !== undefined)
+  const manifestResources = outputs.reduce((sum, o) => sum + (Number(o.count) || 0), 0)
+  if (counted && outputs.length && manifestResources !== resources) {
+    console.warn(`export: the manifest counts ${manifestResources} resources, the output has ${resources} lines`)
+  }
+
   check(manifest, {
-    'Export has output': () => outputs.length > 0 && bytes > 0,
+    'Export has output': () => outputs.length > 0 && bytes > 0 && resources > 0,
     'Export has no errors': () => (manifest.error || []).length === 0,
   })
 
@@ -309,7 +369,7 @@ export default function ({ kickoffUrl, params }) {
 
   console.log(
     `export done in ${seconds.toFixed(1)}s: ${outputs.length} manifest files, ` +
-    `${resources} resources, ${(bytes / MB).toFixed(1)} MB, ` +
+    `${resources} resources${counted ? ` (manifest: ${manifestResources})` : ''}, ${(bytes / MB).toFixed(1)} MB, ` +
     `${(bytes / MB / seconds).toFixed(2)} MB/s, ${(resources / seconds).toFixed(0)} resources/s`)
 
   // Let the server drop the job and whatever it keeps for it. Some servers

@@ -262,24 +262,6 @@ export function convertSourceToBenchmarkReport(
 
     // Convert Bulk export data (k6/export.js)
     if (sourceData.export && sourceData.export.summary) {
-        const perServer = (result, scale = 1, precision = 0) => {
-            const data = {
-                category: 'Export',
-                aidbox: 0,
-                medplum: 0,
-                hapi: 0,
-                wso2: 0,
-                microsoft: 0,
-                intersystems: 0
-            };
-            for (const r of result || []) {
-                if (r.metric.fhirimpl in data) {
-                    data[r.metric.fhirimpl] = parseFloat((parseFloat(r.value[1]) / scale).toFixed(precision));
-                }
-            }
-            return [data];
-        };
-
         const exportSuite = {
             name: 'Export',
             description: 'FHIR Bulk Data $export of the whole dataset to NDJSON: Aidbox and Medplum write to S3 (RustFS), Microsoft FHIR to Azure Blob (Azurite), HAPI to its own database',
@@ -293,12 +275,33 @@ export function convertSourceToBenchmarkReport(
             test_cases: []
         };
 
+        // Resources/s compares servers on equal terms; MB/s doesn't quite: the
+        // same resource takes a different number of bytes on each server (id
+        // format, meta, references), so equal work can differ in size.
+        if (sourceData.export.resources_per_second) {
+            exportSuite.test_cases.push({
+                label: 'Export throughput, resources per second (Higher is better)',
+                description: 'Resources exported (NDJSON lines) divided by the time from the $export kick-off to the completed manifest',
+                unit: 'resources/s',
+                data: perServer(sourceData.export.resources_per_second.data.result, 'Export')
+            });
+        }
+
         if (sourceData.export.duration) {
             exportSuite.test_cases.push({
                 label: 'Export duration (Lower is better)',
                 description: 'Seconds from the $export kick-off to the completed manifest',
                 unit: 's',
-                data: perServer(sourceData.export.duration.data.result)
+                data: perServer(sourceData.export.duration.data.result, 'Export')
+            });
+        }
+
+        if (sourceData.export.resources) {
+            exportSuite.test_cases.push({
+                label: 'Exported resources',
+                description: 'Resources in the NDJSON output (lines, counted by reading it back)',
+                unit: 'resources',
+                data: perServer(sourceData.export.resources.data.result, 'Export')
             });
         }
 
@@ -307,7 +310,7 @@ export function convertSourceToBenchmarkReport(
                 label: 'Exported data',
                 description: 'Total size of the NDJSON output in MB (10^6 bytes)',
                 unit: 'MB',
-                data: perServer(sourceData.export.size.data.result, 1e6)
+                data: perServer(sourceData.export.size.data.result, 'Export', 1e6)
             });
         }
 
