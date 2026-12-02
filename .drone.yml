@@ -155,7 +155,7 @@ steps:
   ## server's caches for the suites above.
   ## - ./runner.sh -t /k6/export.js
   - |
-    for server in hapi; do
+    for server in medplum; do
       ./runner.sh -t /k6/import.js -s "$server"
       ./runner.sh -t /k6/export.js -s "$server"
     done
