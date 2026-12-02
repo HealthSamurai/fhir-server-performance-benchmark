@@ -45,7 +45,7 @@ export const options = {
 // HTTP status is all there is to go by.
 function importResult(res, submitted) {
   if (res.status !== 200) {
-    const reason = res.status === 0 ? `${res.error} (${res.error_code})` : `HTTP ${res.status} ${(res.body || '').slice(0, 300)}`
+    const reason = res.status === 0 ? `${res.error} (${res.error_code})` : `HTTP ${res.status} ${outcomeText(res.body)}`
     return { stored: 0, failed: submitted, reason }
   }
   let entries
@@ -65,11 +65,28 @@ function importResult(res, submitted) {
     if (/^2\d\d/.test(status)) {
       stored++
     } else if (!reason) {
-      const issue = (((e.response && e.response.outcome) || {}).issue || [])[0] || {}
-      reason = `entry ${status || 'without status'}: ${issue.diagnostics || (issue.details && issue.details.text) || ''}`.slice(0, 300)
+      reason = `entry ${status || 'without status'}: ${issuesText((e.response && e.response.outcome) || {})}`
     }
   }
   return { stored, failed: submitted - stored, reason }
+}
+
+// The issues of an OperationOutcome, one per "code: diagnostics (details)",
+// without the rest of the resource; servers put the cause in the second or
+// third issue as often as in the first.
+function issuesText(outcome) {
+  return (outcome.issue || []).map((i) =>
+    [i.code, i.diagnostics, i.details && i.details.text].filter(Boolean).join(': ')).join(' | ').slice(0, 1000)
+}
+
+function outcomeText(body) {
+  try {
+    const text = issuesText(JSON.parse(body))
+    if (text) return text
+  } catch (e) {
+    // not JSON: show the body as it is
+  }
+  return (body || '').slice(0, 300)
 }
 
 let warnedUnverified = false

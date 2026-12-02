@@ -394,6 +394,12 @@ services:
       # FHIR the 26 largest import bundles, a third of the dataset's resources.
       # The other servers take them all. 1 GiB = no limit for this dataset.
       Kestrel__Limits__MaxRequestBodySize: "1073741824"
+      # Managed heap ceiling, 80% of the container's memory (the value is hex),
+      # the same share the JVM servers get (aidbox/hapi: -XX:MaxRAMPercentage=80).
+      # .NET defaults to 75% in a container; with the largest bundles in the
+      # import, MS FHIR hit that ceiling (working set stuck at 76% of the limit)
+      # and failed bundles with OutOfMemoryException.
+      DOTNET_GCHeapHardLimitPercent: "0x50"
       # Raise the transaction-bundle entry cap (FhirServer:Bundle:EntryLimit,
       # default 500). The Synthea import bundles run up to ~49k entries each;
       # aidbox/hapi/medplum impose no such cap, so without this MS FHIR 400s every
