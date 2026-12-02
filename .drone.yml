@@ -144,27 +144,12 @@ steps:
   ## export before merging.
   ## - ./runner.sh -t /k6/prewarm.js
   ## - ./runner.sh -t /k6/crud.js
-  ## TEMPORARY: MS FHIR only while debugging why it fails the largest
-  ## transaction bundles; then back to import + search on every server.
-  - ./runner.sh -t /k6/import.js -s microsoft
-  - |
-    # TEMPORARY: what MS FHIR logged during the import. Error/critical
-    # messages by count (ids and numbers masked), then the first full ones
-    # with their stack traces, then the most frequent warnings.
-    mask() { sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g; s/[0-9]+/N/g' | cut -c1-240; }
-    echo "=== MS FHIR errors by message"
-    docker logs perf-microsoft 2>&1 | grep -E -A1 '^(fail|crit): ' | grep -vE '^(fail|crit): |^--$' | mask | sort | uniq -c | sort -rn | head -40
-    echo "=== MS FHIR exceptions by type and message"
-    docker logs perf-microsoft 2>&1 | grep -E '^ +[A-Za-z.]+(Exception|Error)( |:|$)' | mask | sort | uniq -c | sort -rn | head -30
-    echo "=== MS FHIR first errors in full"
-    docker logs perf-microsoft 2>&1 | grep -E -A40 '^(fail|crit): ' | head -800
-    echo "=== MS FHIR warnings by message"
-    docker logs perf-microsoft 2>&1 | grep -E -A1 '^warn: ' | grep -vE '^warn: |^--$' | mask | sort | uniq -c | sort -rn | head -25
+  - ./runner.sh -t /k6/import.js
     ## Force refresh PG stats
   ## - docker exec perf-postgres vacuumdb --analyze -j 50  -U postgres --all
     ## Same for InterSystems IRIS: SQL table statistics of the FHIR storage
   ## - docker exec perf-intersystems /opt/intersystems/gather-stats.sh
-  ## - ./runner.sh -t /k6/search.js
+  - ./runner.sh -t /k6/search.js
   ## Bulk export last: it reads the whole dataset, which would warm every
   ## server's caches for the suites above.
   ## - ./runner.sh -t /k6/export.js
