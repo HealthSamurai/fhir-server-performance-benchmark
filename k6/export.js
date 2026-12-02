@@ -77,6 +77,14 @@ const totalSize = (objects) => objects.reduce((sum, o) => sum + o.size, 0)
 
 const encodeKey = (key) => key.split('/').map(encodeURIComponent).join('/')
 
+const decoded = (url) => {
+  try {
+    return decodeURIComponent(url)
+  } catch (e) {
+    return url
+  }
+}
+
 // --- export sinks: list() -> [{ key, size }] of everything the export under
 // test wrote; url(key) to read one object; clear() removes it all and returns
 // what was there. ---------------------------------------------------------------
@@ -328,12 +336,23 @@ export default function ({ kickoffUrl, params }) {
   const manifest = JSON.parse(status.body)
   const outputs = manifest.output || []
 
-  // Read everything the export wrote back: its size, and its resources.
+  // Read everything the export wrote back: its size, and its resources, also
+  // per resource type (for the log, to see which types an export has more or
+  // fewer of). A sink object's type is that of the manifest entry whose URL
+  // names it.
   let bytes = 0
   let resources = 0
+  const byType = {}
+  const count = (type, lines) => {
+    resources += lines
+    byType[type || '?'] = (byType[type || '?'] || 0) + lines
+  }
   if (sink()) {
     const objects = sink().list()
-    for (const o of objects) resources += readNdjson(sink().url(o.key), {}).lines
+    for (const o of objects) {
+      const output = outputs.find((x) => x.url && decoded(x.url).includes(o.key))
+      count(output && output.type, readNdjson(sink().url(o.key), {}).lines)
+    }
     bytes = totalSize(objects)
     exportFiles.add(objects.length)
   } else {
@@ -342,11 +361,12 @@ export default function ({ kickoffUrl, params }) {
     for (const o of outputs) {
       const file = readNdjson(rebase(o.url), hdrs)
       bytes += file.bytes
-      resources += file.lines
+      count(o.type, file.lines)
     }
     exportFiles.add(outputs.length)
   }
   exportProgress.add(bytes)
+  console.log(`export by type: ${Object.keys(byType).sort().map((t) => `${t}=${byType[t]}`).join(' ')}`)
 
   // The manifest's own count, where the server gives one (it's optional), as
   // a cross-check of the line count.
