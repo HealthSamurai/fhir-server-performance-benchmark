@@ -14,6 +14,9 @@ management:
       export:
         enabled: true
 spring:
+  main:
+    # Extra bean definitions: raise the request body limit (see the file).
+    sources: file:/app/config/request-body-limit.xml
   datasource:
     url: 'jdbc:postgresql://postgres/hapi'
     username: postgres

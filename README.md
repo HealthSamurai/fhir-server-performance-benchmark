@@ -119,16 +119,55 @@ Search
 
 Bulk export
 
-- [x] System-level `$export` of the imported dataset to NDJSON, MB/s
+- [x] System-level `$export` of the imported dataset to NDJSON, MB/s and resources/s
+
+## Bulk import
+
+`k6/import.js` posts the same 1000 Synthea transaction bundles (~1.63M
+resources, after two seed bundles of organizations, locations and
+practitioners) to every server, 20 at a time (Microsoft FHIR: 10, see below). Every entry of every response is
+checked: a server can answer HTTP 200 and still reject entries inside it, so
+only entries with a 2xx status count as imported. The report shows how many
+resources each server ended up with ("Imported resources"); a server that
+stored less runs the search and export suites on less data.
+
+The largest bundles are big (up to ~130 MB, ~50k entries), and two servers
+needed a limit raised to take them:
+
+| Server | Limit | Raised in |
+|---|---|---|
+| HAPI 9 | 50 MB request body (`RestfulServer.requestBodyHardLimit`, no starter property) | `infra/hapi/request-body-limit.xml` |
+| Microsoft FHIR | Kestrel's 30 MB request body (not configurable in the server) | `infra/microsoft/` (makes `Kestrel__Limits__*` work), `docker-compose.yaml` |
+
+Medplum's `enabledSearchParameters` (`infra/medplum/config.json`) has to
+include the `identifier` parameters of Practitioner, Organization and Location:
+the bundles use them in conditional references and conditional creates.
+
+Microsoft FHIR is imported by 10 concurrent clients instead of 20
+(`IMPORT_VUS` in `runner.sh`). It keeps several in-memory copies of every entry
+of a transaction bundle until the bundle is written; with 20 clients the
+largest bundles exhaust its 24 GB (`OutOfMemoryException`, whole transactions
+cancelled, at times a crash of the process). Its import throughput is
+therefore measured at half the concurrency of the other servers.
 
 ## Bulk export
 
 `k6/export.js` runs one system-level `$export` per server as a single long k6
 iteration: kick-off, poll the status URL every 2s, then measure the output.
-The headline metric is **MB/s** — NDJSON bytes divided by the time from the
-kick-off to the completed manifest (1 MB = 10^6 bytes). Export duration and
-output size go to the report too; the Grafana dashboard shows live progress.
-It runs after the search suite, on the dataset loaded by `import.js`.
+Two throughput figures, both over the time from the kick-off to the completed
+manifest:
+
+- **resources/s** — resources exported. They are counted as NDJSON lines by
+  reading the whole output back after the export (outside the timed part):
+  the manifest's `count` is optional, and HAPI and Medplum leave it out.
+- **MB/s** — NDJSON bytes (1 MB = 10^6 bytes).
+
+Resources/s is the fairer comparison: the same resource takes a different
+number of bytes on each server (HAPI's numeric ids are shorter than UUIDs,
+servers add different `meta`), so equal work can produce different sizes.
+Export duration, resource count and output size go to the report too; the
+Grafana dashboard shows live progress. It runs after the search suite, on the
+dataset loaded by `import.js`.
 
 | Server | `$export` | Output goes to | Measured from |
 |---|---|---|---|

@@ -187,6 +187,17 @@ async function importThroughput(metricsUrl, runid, headers) {
   )
 }
 
+// Import totals per server: entries stored (k6_bundle_size) and not stored
+// (k6_bundle_entries_failed), see k6/import.js. Counters are cumulative, one
+// series per tag set, so sum the last value of each.
+async function importEntries(metricsUrl, runid, headers, metric) {
+  return await instantQuery(
+    metricsUrl,
+    `sum by (fhirimpl) (max_over_time(k6_${metric}_total{runid="${runid}"}[24h]))`,
+    headers
+  )
+}
+
 async function searchTotalRPS(metricsUrl, runid, headers) {
   return await instantQuery(
     metricsUrl,
@@ -221,7 +232,9 @@ async function getSnapshot(metricsUrl, runid, headers) {
     },
     import: {
       summary: await importTotalRPS(metricsUrl, runid, headers),
-      test_cases: await importThroughput(metricsUrl, runid, headers)
+      test_cases: await importThroughput(metricsUrl, runid, headers),
+      stored: await importEntries(metricsUrl, runid, headers, 'bundle_size'),
+      failed: await importEntries(metricsUrl, runid, headers, 'bundle_entries_failed')
     },
     search: {
       summary: await searchTotalRPS(metricsUrl, runid, headers),
@@ -229,7 +242,9 @@ async function getSnapshot(metricsUrl, runid, headers) {
     },
     export: {
       summary: await exportGauge(metricsUrl, runid, headers, 'export_mb_per_second'),
+      resources_per_second: await exportGauge(metricsUrl, runid, headers, 'export_resources_per_second'),
       duration: await exportGauge(metricsUrl, runid, headers, 'export_duration_seconds'),
+      resources: await exportGauge(metricsUrl, runid, headers, 'export_resources'),
       size: await exportGauge(metricsUrl, runid, headers, 'export_size_bytes')
     }
   }

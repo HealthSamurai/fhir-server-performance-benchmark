@@ -42,7 +42,7 @@ export interface BenchmarkReport {
 
 // Specific types for common result types
 export type ResultType = 'Requests per second' | 'P99' | 'P95' | 'P50' | 'Average';
-export type UnitType = 'rps' | 'ms' | 's' | 'count' | 'RPS' | 'MS' | 'MB/s' | 'MB';
+export type UnitType = 'rps' | 'ms' | 's' | 'count' | 'RPS' | 'MS' | 'MB/s' | 'MB' | 'resources/s' | 'resources';
 
 // Enhanced result interface with specific types
 export interface TypedBenchmarkResult {

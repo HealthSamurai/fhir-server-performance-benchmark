@@ -99,6 +99,25 @@ function getTotalRPS(results, precision = 0) {
     return [dataPoint];
 }
 
+// One value per server from a per-server instant query (a single category).
+function perServer(result, category, scale = 1, precision = 0) {
+    const data = {
+        category,
+        aidbox: 0,
+        medplum: 0,
+        hapi: 0,
+        wso2: 0,
+        microsoft: 0,
+        intersystems: 0
+    };
+    for (const r of result || []) {
+        if (r.metric.fhirimpl in data) {
+            data[r.metric.fhirimpl] = parseFloat((parseFloat(r.value[1]) / scale).toFixed(precision));
+        }
+    }
+    return [data];
+}
+
 // Servers without a usable FHIR Bulk Data $export; runner.sh skips them for
 // k6/export.js, and the report shows "Not supported" instead of a zero.
 //   wso2         — not implemented (checked on 2.2.0)
@@ -153,7 +172,7 @@ export function convertSourceToBenchmarkReport(
     if (sourceData.import) {
         const importSuite = {
             name: 'Import',
-            description: 'Bulk import operations',
+            description: 'Bulk import of Synthea transaction bundles by 20 concurrent clients (10 for Microsoft FHIR, which runs out of memory with 20)',
             result: {
                 label: 'Average requests per second. (Higher is better)',
                 description: 'Total requests per second for import operations',
@@ -180,11 +199,28 @@ export function convertSourceToBenchmarkReport(
 
             const testCase = {
                 label: 'Import Resources per second (Higher is better)',
-                description: 'Total number of resources imported per second',
+                description: 'Number of resources the server stored per second (entries it confirmed with a 2xx status)',
                 unit: 'RPS',
                 data: [data]
             };
             importSuite.test_cases.push(testCase);
+        }
+
+        // How much of the dataset each server actually holds afterwards: every
+        // suite after the import runs on it. Every server is sent the same
+        // entries, so stored + not stored is the dataset size.
+        if (sourceData.import.stored) {
+            const failed = new Map((sourceData.import.failed?.data.result || [])
+                .map(r => [r.metric.fhirimpl, parseFloat(r.value[1])]));
+            const submitted = Math.max(0, ...sourceData.import.stored.data.result
+                .map(r => parseFloat(r.value[1]) + (failed.get(r.metric.fhirimpl) || 0)));
+            importSuite.test_cases.push({
+                label: 'Imported resources (Higher is better)',
+                description: `Resources the server stored, out of the ${submitted} sent in the import bundles; ` +
+                    'a server below that runs every later suite on part of the dataset',
+                unit: 'resources',
+                data: perServer(sourceData.import.stored.data.result, 'Import')
+            });
         }
 
         suites.push(importSuite);
@@ -226,24 +262,6 @@ export function convertSourceToBenchmarkReport(
 
     // Convert Bulk export data (k6/export.js)
     if (sourceData.export && sourceData.export.summary) {
-        const perServer = (result, scale = 1, precision = 0) => {
-            const data = {
-                category: 'Export',
-                aidbox: 0,
-                medplum: 0,
-                hapi: 0,
-                wso2: 0,
-                microsoft: 0,
-                intersystems: 0
-            };
-            for (const r of result || []) {
-                if (r.metric.fhirimpl in data) {
-                    data[r.metric.fhirimpl] = parseFloat((parseFloat(r.value[1]) / scale).toFixed(precision));
-                }
-            }
-            return [data];
-        };
-
         const exportSuite = {
             name: 'Export',
             description: 'FHIR Bulk Data $export of the whole dataset to NDJSON: Aidbox and Medplum write to S3 (RustFS), Microsoft FHIR to Azure Blob (Azurite), HAPI to its own database',
@@ -257,12 +275,33 @@ export function convertSourceToBenchmarkReport(
             test_cases: []
         };
 
+        // Resources/s compares servers on equal terms; MB/s doesn't quite: the
+        // same resource takes a different number of bytes on each server (id
+        // format, meta, references), so equal work can differ in size.
+        if (sourceData.export.resources_per_second) {
+            exportSuite.test_cases.push({
+                label: 'Export throughput, resources per second (Higher is better)',
+                description: 'Resources exported (NDJSON lines) divided by the time from the $export kick-off to the completed manifest',
+                unit: 'resources/s',
+                data: perServer(sourceData.export.resources_per_second.data.result, 'Export')
+            });
+        }
+
         if (sourceData.export.duration) {
             exportSuite.test_cases.push({
                 label: 'Export duration (Lower is better)',
                 description: 'Seconds from the $export kick-off to the completed manifest',
                 unit: 's',
-                data: perServer(sourceData.export.duration.data.result)
+                data: perServer(sourceData.export.duration.data.result, 'Export')
+            });
+        }
+
+        if (sourceData.export.resources) {
+            exportSuite.test_cases.push({
+                label: 'Exported resources',
+                description: 'Resources in the NDJSON output (lines, counted by reading it back)',
+                unit: 'resources',
+                data: perServer(sourceData.export.resources.data.result, 'Export')
             });
         }
 
@@ -271,7 +310,7 @@ export function convertSourceToBenchmarkReport(
                 label: 'Exported data',
                 description: 'Total size of the NDJSON output in MB (10^6 bytes)',
                 unit: 'MB',
-                data: perServer(sourceData.export.size.data.result, 1e6)
+                data: perServer(sourceData.export.size.data.result, 'Export', 1e6)
             });
         }
 
