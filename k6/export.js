@@ -339,7 +339,8 @@ export default function ({ kickoffUrl, params }) {
   // Read everything the export wrote back: its size, and its resources, also
   // per resource type (for the log, to see which types an export has more or
   // fewer of). A sink object's type is that of the manifest entry whose URL
-  // names it.
+  // names it: the whole key, or else its last segment (Medplum's manifest
+  // links to /storage/<id>/<version> for the key binary/<id>/<version>).
   let bytes = 0
   let resources = 0
   const byType = {}
@@ -350,7 +351,9 @@ export default function ({ kickoffUrl, params }) {
   if (sink()) {
     const objects = sink().list()
     for (const o of objects) {
-      const output = outputs.find((x) => x.url && decoded(x.url).includes(o.key))
+      const last = `/${o.key.split('/').pop()}`
+      const output = outputs.find((x) => x.url && decoded(x.url).includes(o.key)) ||
+        outputs.find((x) => x.url && (decoded(x.url).split('?')[0] + '/').includes(`${last}/`))
       count(output && output.type, readNdjson(sink().url(o.key), {}).lines)
     }
     bytes = totalSize(objects)
