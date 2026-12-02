@@ -125,7 +125,7 @@ Bulk export
 
 `k6/import.js` posts the same 1000 Synthea transaction bundles (~1.63M
 resources, after two seed bundles of organizations, locations and
-practitioners) to every server, 20 at a time. Every entry of every response is
+practitioners) to every server, 20 at a time (Microsoft FHIR: 10, see below). Every entry of every response is
 checked: a server can answer HTTP 200 and still reject entries inside it, so
 only entries with a 2xx status count as imported. The report shows how many
 resources each server ended up with ("Imported resources"); a server that
@@ -142,6 +142,13 @@ needed a limit raised to take them:
 Medplum's `enabledSearchParameters` (`infra/medplum/config.json`) has to
 include the `identifier` parameters of Practitioner, Organization and Location:
 the bundles use them in conditional references and conditional creates.
+
+Microsoft FHIR is imported by 10 concurrent clients instead of 20
+(`IMPORT_VUS` in `runner.sh`). It keeps several in-memory copies of every entry
+of a transaction bundle until the bundle is written; with 20 clients the
+largest bundles exhaust its 24 GB (`OutOfMemoryException`, whole transactions
+cancelled, at times a crash of the process). Its import throughput is
+therefore measured at half the concurrency of the other servers.
 
 ## Bulk export
 

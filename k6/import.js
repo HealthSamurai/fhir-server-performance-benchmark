@@ -24,11 +24,14 @@ export const options = {
   scenarios: {
     import: {
       executor: 'shared-iterations',
-      vus: 20,
+      // Concurrent clients. 20 for every server except MS FHIR, which gets 10
+      // (IMPORT_VUS, set in runner.sh; see the reason there).
+      vus: Number(__ENV.IMPORT_VUS || 20),
       iterations: 1000,
       // Ceiling only. Iterations cut off by it are never imported, and nothing
-      // but bundle_size would show it, so keep it well above the slowest server.
-      maxDuration: '90m',
+      // but bundle_size would show it, so keep it well above the slowest server
+      // (MS FHIR, at half the clients).
+      maxDuration: '120m',
       gracefulStop: '30s',
     },
   },

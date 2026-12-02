@@ -187,6 +187,16 @@ run_test_on_server() {
             ;;
     esac
 
+    # Import: 20 concurrent clients (k6/import.js), except MS FHIR. It keeps
+    # several in-memory copies of every entry of a transaction bundle until the
+    # bundle is written, and with 20 clients and bundles of up to ~130 MB it
+    # runs out of its 24 GB: OutOfMemoryException, whole transactions
+    # cancelled, and now and then the process itself goes down.
+    if [ "$(basename "$test_path")" = "import.js" ] && [ "$server" = "microsoft" ]; then
+        run_env="${run_env}
+            export IMPORT_VUS=10"
+    fi
+
     # Bulk export: where each server's output goes (see k6/export.js).
     # Default is RustFS (S3); servers without an S3 client get another sink.
     # Note: run_env goes through `sh -c`, so never put a literal $export in it.

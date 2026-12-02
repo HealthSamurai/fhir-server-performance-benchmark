@@ -172,7 +172,7 @@ export function convertSourceToBenchmarkReport(
     if (sourceData.import) {
         const importSuite = {
             name: 'Import',
-            description: 'Bulk import operations',
+            description: 'Bulk import of Synthea transaction bundles by 20 concurrent clients (10 for Microsoft FHIR, which runs out of memory with 20)',
             result: {
                 label: 'Average requests per second. (Higher is better)',
                 description: 'Total requests per second for import operations',
