@@ -120,9 +120,8 @@ function perServer(result, category, scale = 1, precision = 0) {
 
 // Servers without a usable FHIR Bulk Data $export; runner.sh skips them for
 // k6/export.js, and the report shows "Not supported" instead of a zero.
-//   wso2         — not implemented (checked on 2.2.0)
 //   intersystems — no $export on the FHIR endpoint (needs a Bulk FHIR Coordinator)
-const EXPORT_NOT_SUPPORTED = ['wso2', 'intersystems'];
+const EXPORT_NOT_SUPPORTED = ['intersystems'];
 
 // Main conversion function
 export function convertSourceToBenchmarkReport(
