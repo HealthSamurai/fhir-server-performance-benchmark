@@ -171,6 +171,9 @@ services:
       SERVER_READ_TIMEOUT: '120s'
       LOG_LEVEL: "info"
       WRITE_MAX_ROWS_PER_BUNDLE: 2000000
+      # $export (2.3.0+) is off by default. Output files stay on the server's
+      # disk and are downloaded from the manifest (EXPORT_STORAGE=server).
+      EXPORT_ENABLED: "true"
 
   # Sidecar healthcheck (mirrors hapi-checker): the wso2 image is a single
   # static binary with no curl, so probe /health/ready from a curl container.
