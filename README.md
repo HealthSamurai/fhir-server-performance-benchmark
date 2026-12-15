@@ -175,7 +175,7 @@ dataset loaded by `import.js`.
 | Medplum | yes | RustFS (`binaryStorage: s3:fhir-export`; endpoint via `AWS_ENDPOINT_URL_S3`) | bucket |
 | HAPI | yes | its own database, as `Binary` resources (no S3 support) | manifest (file sizes) |
 | Microsoft FHIR | yes | Azurite — it exports only to Azure Blob Storage | container |
-| WSO2 | no (2.2.0: `/$export` is answered as a search, `Patient/$export` is 404) | — | **Not supported** |
+| WSO2 | yes (2.3.0+, `EXPORT_ENABLED`) | its own disk, as NDJSON files served by the server (no S3 support) | manifest (file sizes) |
 | InterSystems IRIS | not on the FHIR endpoint (needs a separate Bulk FHIR Coordinator) | — | **Not supported** |
 
 `runner.sh` skips the unsupported servers, and the report shows them as

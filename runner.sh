@@ -208,10 +208,9 @@ run_test_on_server() {
                     export EXPORT_STORAGE=server"
                 ;;
             "wso2")
-                # Checked on 2.2.0: /$export is answered as a search, Patient/$export 404.
-                echo "Skipping: the WSO2 FHIR server does not implement \$export"
-                echo ""
-                return 0
+                # $export since 2.3.0: output files are kept on the server's disk.
+                run_env="${run_env}
+                    export EXPORT_STORAGE=server"
                 ;;
             "microsoft")
                 # Exports only to Azure Blob Storage: Azurite, into one container.
