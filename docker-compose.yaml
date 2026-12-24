@@ -169,6 +169,7 @@ services:
       OCTOFHIR__SERVER__BASE_URL: 'http://octofhir:8888'
       OCTOFHIR__SERVER__BODY_LIMIT_BYTES: '104857600'
       OCTOFHIR__BULK_EXPORT__EXPORT_PATH: /tmp/octofhir-exports
+      OCTOFHIR__BULK_EXPORT__MAX_PARALLEL_TYPES: '8'
       RUSTFS_ACCESS_KEY: rustfsadmin
       RUSTFS_SECRET_KEY: rustfsadmin
       OCTOFHIR__STORAGE__POSTGRES__HOST: postgres
