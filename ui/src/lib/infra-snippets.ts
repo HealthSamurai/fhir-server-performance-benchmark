@@ -221,7 +221,7 @@ export function loadInfraSnippets(): Record<string, NodeInfo> {
     },
     postgres: {
       id: "postgres",
-      title: "PostgreSQL 18",
+      title: "PostgreSQL 19",
       description: "Single shared instance, separate databases per FHIR server. Tuned via postgres.conf.",
       snippets: [
         compose("postgres"),

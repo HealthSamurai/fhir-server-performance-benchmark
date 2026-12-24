@@ -13,7 +13,7 @@ services:
 ## ------------------------------------------------
   postgres:
     container_name: perf-postgres
-    image: postgres:18
+    image: postgres:19
     pull_policy: always
     command: postgres -c config_file=/postgres.conf
     ports:
@@ -68,6 +68,9 @@ services:
       BOX_DB_USER: postgres
       BOX_WEB_THREAD: 16
       BOX_DB_POOL_MAXIMUM__POOL__SIZE: 32
+      # Executor threads of the async task scheduler (default 4); one per CPU
+      # of the container.
+      BOX_SCHEDULER_EXECUTORS: 8
       BOX_FHIR_COMPLIANT_MODE: true
       BOX_FHIR_CORRECT_AIDBOX_FORMAT: true
       BOX_FHIR_CREATEDAT_URL: https://aidbox.app/ex/createdAt
