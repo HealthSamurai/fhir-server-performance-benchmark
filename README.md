@@ -142,11 +142,15 @@ It runs after the search suite, on the dataset loaded by `import.js`.
 | InterSystems IRIS | not on the FHIR endpoint (needs a separate Bulk FHIR Coordinator) | — | **Not supported** |
 
 `infra/octofhir/start.sh` configures a database-backed StorageProvider for the
-private bucket and selects it as the default for `$export`. OctoFHIR stages NDJSON
-in tmpfs, publishes files to RustFS and reports their sizes through its file
-endpoint. The runner measures those sizes with `HEAD` after the manifest is ready.
+private `octofhir-export` bucket and selects it as the default for `$export`.
+OctoFHIR streams NDJSON directly to RustFS. Files up to 8 MiB use a single PUT;
+larger files use multipart uploads with up to two parts in flight per job.
+`EXPORT_STORAGE=server` tells k6 to measure file sizes through OctoFHIR's
+manifest URLs after the export finishes, not to list the private bucket.
+
 The benchmark pulls `ghcr.io/octofhir/octofhir-server:latest` by default.
-Set `OCTOFHIR_IMAGE` to test a different image.
+To reproduce the streaming export build from [27d8db48](https://github.com/octofhir/server-rs/commit/27d8db48d56e3dc56c5ffb29451952f0988a1c62),
+set `OCTOFHIR_IMAGE=ghcr.io/octofhir/octofhir-server:sha-27d8db48`.
 
 `runner.sh` skips the unsupported servers, and the report shows them as
 "Not supported" rather than as zero (`EXPORT_NOT_SUPPORTED` in
